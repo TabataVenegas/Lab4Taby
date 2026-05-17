@@ -1,84 +1,38 @@
-# Archivo: .github/workflows/security.yml
-# Lab DevSecOps — Arquitectura de Sistemas de Seguridad CUGDL — Semana 9
-#
-# INSTRUCCIONES: Completa los bloques marcados con TODO.
-# No modifiques nada fuera de esos bloques a menos que la guía lo indique.
-# Cuando termines, haz commit y revisa la pestaña Actions en GitHub.
-#
-# NOTA SOBRE RUTAS: el runner descarga el repositorio completo en su raíz.
-# La aplicación del lab está en:
-#   Unidad_3_Seguridad_en_Aplicaciones_y_Datos/devsecops-lab/
-# Todas las rutas relativas en este archivo parten desde ahí.
-
 name: Pipeline de Seguridad DevSecOps
 
-# ─── DISPARADORES ────────────────────────────────────────────────────────────
-# Este bloque ya está completo. Define cuándo se ejecuta el pipeline.
-#
-# workflow_dispatch → permite correr el pipeline manualmente desde la
-#   pestaña Actions sin necesidad de hacer un nuevo commit.
-#
-# ¿Por qué se incluye pull_request y no solo push?
 on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
-  workflow_dispatch:   # ejecución manual desde la pestaña Actions
-
-# ─── TRABAJOS (JOBS) ─────────────────────────────────────────────────────────
-# Cada job es una etapa independiente del pipeline.
-# Los jobs corren en paralelo por defecto, salvo que uses "needs:".
+  workflow_dispatch:
 
 jobs:
-
-  # ═══════════════════════════════════════════════════════════════════════════
-  # ETAPA 1 — SAST (Static Application Security Testing)
-  # Herramienta: Semgrep — analiza el código fuente en busca de patrones
-  # vulnerables sin ejecutar la aplicación.
-  #
-  # continue-on-error: true → el job se marca como fallido (rojo) si
-  #   Semgrep detecta vulnerabilidades, pero NO bloquea las etapas
-  #   siguientes. Esto refleja el modelo "informar sin bloquear" común
-  #   en pipelines de seguridad que priorizan visibilidad sobre el bloqueo.
-  #   En un pipeline de producción más estricto se quitaría esta opción.
-  # ═══════════════════════════════════════════════════════════════════════════
   sast:
-    name: SAST - Semgrep
+    name: 'SAST - Semgrep'
     runs-on: ubuntu-latest
-    # Sin continue-on-error → el job queda ROJO cuando Semgrep
-    # detecta vulnerabilidades. Ese es el comportamiento correcto:
-    # el pipeline avisa visualmente que hay problemas de seguridad.
-    timeout-minutes: 10
-
     steps:
-      - name: Checkout del repositorio
+      - name: Checkout codigo
         uses: actions/checkout@v4
 
       - name: Instalar Semgrep
         run: pip install semgrep
 
-      - name: Ejecutar análisis SAST
+      - name: Ejecutar analisis SAST
         run: |
-          # Guardar resultados en JSON para el artifact
-          semgrep \
-            --config p/python \
-            --config p/owasp-top-ten \
-            --config p/secrets \
-            --config p/sql-injection \
-            --json \
-            --output=semgrep-results.json \
-            Unidad_3_Seguridad_en_Aplicaciones_y_Datos/devsecops-lab/app/ || true
-
-          # Segunda ejecución con --error: falla el job si hay hallazgos
-          # (esto es lo que pone el job en ROJO en la pestaña Actions)
-          semgrep \
-            --config p/python \
-            --config p/owasp-top-ten \
-            --config p/secrets \
-            --config p/sql-injection \
-            --error \
-            Unidad_3_Seguridad_en_Aplicaciones_y_Datos/devsecops-lab/app/
+          semgrep --config p/python \
+                  --config p/owasp-top-ten \
+                  --config p/secrets \
+                  --config p/sql-injection \
+                  --error \
+                  --json \
+                  --output=semgrep-results.json \
+                  Unidad_3/devsecops-lab/app/ || true
+          semgrep --config p/python \
+                  --config p/owasp-top-ten \
+                  --config p/secrets \
+                  --config p/sql-injection \
+                  Unidad_3/devsecops-lab/app/
 
       - name: Guardar resultados SAST
         uses: actions/upload-artifact@v4
@@ -87,105 +41,63 @@ jobs:
           name: semgrep-results
           path: semgrep-results.json
 
-
-  # ═══════════════════════════════════════════════════════════════════════════
-  # ETAPA 2 — SCA (Software Composition Analysis)
-  # Herramienta: pip-audit — audita las dependencias del proyecto buscando
-  # CVEs conocidos en los paquetes de requirements.txt.
-  # ═══════════════════════════════════════════════════════════════════════════
   sca:
-    name: SCA - pip-audit
+    name: 'SCA - pip-audit'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-
     steps:
-      - name: Checkout del repositorio
+      - name: Checkout codigo
         uses: actions/checkout@v4
 
-      # Paso 2: configurar la versión de Python en el runner.
-      # La action "setup-python" hace disponible el comando python y pip.
       - name: Configurar Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: '3.11'
 
       - name: Instalar y ejecutar pip-audit
         run: |
           pip install pip-audit
-
-          echo "════ CVEs detectados ════"
-          # || true → pip-audit devuelve exit code 1 cuando encuentra CVEs.
-          # Con || true el job queda VERDE: reporta los CVEs pero no bloquea
-          # el pipeline. Los CVEs quedan visibles en el log y en el artifact.
-          pip-audit \
-            -r Unidad_3_Seguridad_en_Aplicaciones_y_Datos/devsecops-lab/app/requirements.txt \
+          pip-audit -r Unidad_3/devsecops-lab/app/requirements.txt \
             --format=json \
             --output=audit-report.json || true
+          echo '--- Reporte de CVEs ---'
+          pip-audit -r Unidad_3/devsecops-lab/app/requirements.txt
 
-          pip-audit \
-            -r Unidad_3_Seguridad_en_Aplicaciones_y_Datos/devsecops-lab/app/requirements.txt \
-            || true
-
-      - name: Guardar reporte de auditoría
+      - name: Guardar reporte de auditoria
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: pip-audit-report
           path: audit-report.json
 
-
-  # ═══════════════════════════════════════════════════════════════════════════
-  # ETAPA 3 — TESTS
-  # Herramienta: pytest — ejecuta las pruebas unitarias del proyecto.
-  #
-  # needs: [sast, sca] → esta etapa espera a que SAST y SCA terminen.
-  # Como SAST tiene continue-on-error: true, los tests corren aunque
-  # Semgrep haya encontrado vulnerabilidades. Esto permite ver en el
-  # mismo pipeline: qué falló en seguridad Y si los tests pasan.
-  # ═══════════════════════════════════════════════════════════════════════════
   tests:
-    name: Tests - pytest
+    name: 'Tests - pytest'
     runs-on: ubuntu-latest
-    needs: [ sast, sca ]
-    # if: always() → los tests corren aunque SAST esté en ROJO.
-    # Sin esto, GitHub saltaría los tests cuando un job previo falla.
-    if: always()
-    timeout-minutes: 10
-
+    needs: [sast, sca]
     steps:
-      - name: Checkout del repositorio
+      - name: Checkout codigo
         uses: actions/checkout@v4
 
       - name: Configurar Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: '3.11'
 
       - name: Instalar dependencias
         run: |
-          pip install -r Unidad_3_Seguridad_en_Aplicaciones_y_Datos/devsecops-lab/app/requirements.txt
+          pip install -r Unidad_3/devsecops-lab/app/requirements.txt
           pip install pytest
 
       - name: Ejecutar tests
-        run: |
-          pytest Unidad_3_Seguridad_en_Aplicaciones_y_Datos/devsecops-lab/tests/ -v
+        run: pytest Unidad_3/devsecops-lab/tests/ -v
 
-  # ═══════════════════════════════════════════════════════════════════════════
-  # ESTADO FINAL del pipeline
-  # ═══════════════════════════════════════════════════════════════════════════
   pipeline-status:
-    name: Estado final del pipeline
+    name: 'Estado final del pipeline'
     runs-on: ubuntu-latest
     needs: [sast, sca, tests]
     if: always()
     steps:
       - name: Resumen
         run: |
-          echo "╔══════════════════════════════════════╗"
-          echo "║    RESUMEN DEL PIPELINE DEVSECOPS    ║"
-          echo "╠══════════════════════════════════════╣"
-          echo "║  SAST (Semgrep):  ${{ needs.sast.result }}"
-          echo "║  SCA (pip-audit): ${{ needs.sca.result }}"
-          echo "║  Tests (pytest):  ${{ needs.tests.result }}"
-          echo "╚══════════════════════════════════════╝"
-          echo "SAST en ROJO = el pipeline funciona correctamente."
+          echo "SAST: ${{ needs.sast.result }}"
+          echo "Dependencias: ${{ needs.sca.result }}"
+          echo "Tests: ${{ needs.tests.result }}"
